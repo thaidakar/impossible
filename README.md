@@ -2,6 +2,8 @@
 
 Impossible is a browser version of a difficult single-deck card game. It is built with React and Chakra UI.
 
+The proposed Run Mode design (Antes, Blinds, scoring, Relics, and the Classic/Run split) is in [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md).
+
 ## Development
 
 ```sh
