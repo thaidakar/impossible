@@ -17,10 +17,10 @@ This document is grounded in the current repository:
 | Meta today | `src/Components/AchievementsModal.tsx` (`localStorage` key `achievements`) |
 | Tutorial | `src/Components/TutorialModal.tsx` |
 | Tests | `src/Logic/Game.test.ts`, `src/Logic/GameSolver.test.ts`, `src/Components/AchievementsModal.test.tsx`, `src/App.test.tsx` |
-| Hosting | `README.md` Cloudflare Pages; later `functions/` + D1 |
+| Hosting | Live site is GitHub Pages at `https://thaidakar.github.io/impossible`, matching `package.json` `"homepage"`. Cloudflare Pages and D1 are not set up. |
 | CI | `.github/workflows/ci.yml` — `npm test -- --watchAll=false` and `npm run build` on Node 22 |
 
-An unmerged exploration on `feat/roguelite-cloudflare-backend` added a row-limit fail state, shard Sanctum upgrades, and a D1 profile/leaderboard. This GDD replaces that loop with an Ante / Blind / Shop structure. The D1 binding name `DB`, Pages Functions layout, and local-first fallback from that branch remain the intended backend path.
+An unmerged exploration on `feat/roguelite-cloudflare-backend` added a row-limit fail state, shard Sanctum upgrades, and a D1 profile/leaderboard. This GDD replaces that loop with an Ante / Blind / Shop structure. That branch’s D1 work is **not** live. Core Run Mode, Meta-Progression, Codex, and Run History ship as a static GitHub Pages client with `localStorage`. Cloudflare Pages Functions and D1 stay an optional future upgrade if cross-device sync or global leaderboards are ever wanted.
 
 ---
 
@@ -55,7 +55,7 @@ Run Mode asks a different question: how far can this build climb? Each Blind is 
 3. **Builds over perfect information.** Relics, consumables, enhancements, and Boss twists create distinct runs. Classic Mode keeps guaranteed-solvable deals and the solver.
 4. **Readable juice.** Every Chip, Mult, Relic trigger, and gold tick is visible on the 4-column board, on a phone as well as a desktop.
 5. **Classic stays Classic.** `src/Logic/Game.ts` remains the Classic engine. Run Mode wraps or forks board rules behind a separate run layer so existing unit tests keep passing.
-6. **Local first, D1 later.** Achievements already persist in `localStorage`. Run history, Codex, and Daily Runs follow that path, then sync through Cloudflare Pages Functions and D1.
+6. **Fully client-side on GitHub Pages.** Achievements already persist in `localStorage`. Run Mode, unlocks, Codex, Run History, and Daily seeds all work in the browser with no backend. Cloudflare Pages Functions and D1 are an optional later upgrade for cross-device sync or global leaderboards.
 
 ### 1.3 Modes
 
@@ -63,7 +63,7 @@ Run Mode asks a different question: how far can this build climb? Each Blind is 
 | --- | --- | --- | --- | --- |
 | **Classic** | `createSolvableDeal()` | `hasWon`: one row of four Aces, empty deck | Unlimited one-step, current `undoGame` | Show winning path |
 | **Run** | Seeded shuffle of the run deck | Blind score ≥ Target Score | Limited per Blind (see §3.7) | Disabled |
-| **Daily Run** | Shared UTC date seed | Same as Run; leaderboard by Ante / score | Same as Run | Disabled |
+| **Daily Run** | Shared UTC date seed, computed in the client | Same as Run; personal best stored locally | Same as Run | Disabled |
 | **Endless** | Continues after Ante 8 Boss | Highest Ante / score before a missed Blind | Same as Run | Disabled |
 
 Classic Mode remains the default launch experience until Run Mode’s vertical slice is playable. A title screen then offers Classic, Run, Daily, and Codex.
@@ -220,7 +220,7 @@ There is no row-height fail state in this design. The earlier Sanctum “Taller 
 
 ### 2.8 Seed and Daily
 
-Every Run stores a 32-bit seed. Deal shuffles, shop offers, Boss order, Lucky triggers, and Glass breaks consume a single seeded PRNG (mulberry32, matching the existing test helper in `Game.test.ts` and the exploration on `feat/roguelite-cloudflare-backend`). Daily Run seed is `YYYYMMDD` in UTC so every player sees the same shops and Bosses.
+Every Run stores a 32-bit seed. Deal shuffles, shop offers, Boss order, Lucky triggers, and Glass breaks consume a single seeded PRNG (mulberry32, matching the existing test helper in `Game.test.ts`). Daily Run seed is `YYYYMMDD` in UTC, computed in the client, so every player on that date sees the same shops and Bosses without a server. Personal Daily bests live in `localStorage`. A global Daily leaderboard is out of scope until an optional backend exists.
 
 ---
 
@@ -658,35 +658,33 @@ Per profile:
 - Per-deck and per-Stake bests
 - Last 20 Runs: seed, deck, Stake, Ante reached, score, Relics at end, win/loss
 
-In-progress Runs save locally after every action so a refresh resumes the Blind.
+In-progress Runs save locally after every action so a refresh resumes the Blind. All of this data stays on the device that played the Run.
 
 ### 6.5 Persistence path
 
-**Phase A — localStorage (Milestones 1–2)**
-
-Mirror `AchievementsModal.tsx`: JSON blob, try/catch on parse, write on change.
+GitHub Pages serves a static CRA build. There is no application server today. Every core milestone therefore reads and writes `localStorage` only, the same pattern `AchievementsModal.tsx` already uses: JSON blob, try/catch on parse, write on change.
 
 | Key | Contents |
 | --- | --- |
 | `achievements` | Existing Classic stats (unchanged) |
-| `impossible.run.profile` | Unlocks, Codex, stats, settings |
+| `impossible.run.profile` | Unlocks, Codex, stats, settings, Stakes, Starter Decks |
 | `impossible.run.current` | In-progress Run snapshot |
 | `impossible.run.history` | Last 20 Run summaries |
+| `impossible.run.daily` | Personal Daily bests keyed by UTC date |
 
-**Phase B — Cloudflare Pages Functions + D1 (Milestone 3)**
+This covers Run Mode, Meta-Progression, Codex, Run History, Stakes, and Daily personal bests on `https://thaidakar.github.io/impossible`. Clearing site data resets progress. Progress does not follow the player to another browser or device.
 
-`README.md` already states that Pages can serve `functions/` and bind D1 without a second host. Milestone 3 adds:
+**Optional future upgrade — Cloudflare Pages Functions + D1**
 
-- D1 database `impossible-db`, binding `DB`
-- `schema.sql` for profiles, runs, daily scores, Codex
-- Endpoints under `functions/api/`: `profile`, `runs/complete`, `daily`, `leaderboard`
-- Client fallback: if `/api` is unreachable, keep playing from `localStorage` (same resilience goal as the unmerged backend branch)
-- Daily seed from UTC date on the server so clients cannot pick a seed
-- Server recomputes score from a compact action log before writing leaderboard rows
+Cloudflare Pages and D1 are not set up. They are not required for Milestones 1–3. If cross-device sync or a global leaderboard is ever wanted, a later project could:
 
-Player identity starts as a generated `playerId` in `localStorage`. No account system in Milestone 3.
+- Host the static build on Cloudflare Pages (or keep GitHub Pages and call a separate API)
+- Add D1 (`impossible-db`, binding `DB`) for profiles, runs, and daily scores
+- Expose `functions/api/` endpoints for `profile`, `runs/complete`, `daily`, and `leaderboard`
+- Keep `localStorage` as the offline source of truth when `/api` is unreachable
+- Recompute Daily scores from a compact action log before writing global rows
 
-Classic achievements stay local unless a later sync is explicitly requested.
+Until that upgrade is explicitly scheduled, the client must not depend on `/api`, Wrangler, or D1. Classic achievements stay local.
 
 ---
 
@@ -892,7 +890,13 @@ Unit tests cover:
 - Shared card renderer keeps `displayName`, suit color, stacked overlap, and gold Ace border.
 - Chakra modals for Codex, Run summary, and Stake select.
 
-### 8.5 Backend sketch (Milestone 3)
+### 8.5 Client persistence (Milestones 1–3)
+
+`src/Logic/Run/Meta.ts` owns `localStorage` reads and writes. The GitHub Pages build has no `functions/` directory and no D1 binding. Resume, unlocks, Codex, history, and Daily personal bests all work after a static deploy to `https://thaidakar.github.io/impossible`.
+
+### 8.6 Optional future backend (not a core milestone)
+
+If cross-device sync or global leaderboards are requested later, a separate upgrade could add:
 
 ```
 functions/api/profile.ts
@@ -903,9 +907,9 @@ schema.sql
 wrangler.jsonc          # D1 binding DB → impossible-db
 ```
 
-`runs/complete` accepts `{ runId, seed, mode, stake, deckId, actions[] }`, replays with the same `src/Logic/Run` modules (or a shared scoring subset), and writes the server score. Duplicate `runId` returns the stored result, matching the idempotent pattern from the earlier backend exploration.
+That work would sit on top of the client-side `localStorage` profile. It is not part of Milestones 1–3, and GitHub Pages remains a valid host for the full game without it.
 
-### 8.6 Milestone 1 — Playable Run Loop + Shop vertical slice
+### 8.7 Milestone 1 — Playable Run Loop + Shop vertical slice
 
 **Goal:** A Run can be started, played, scored, shopped, and lost or won through Ante 2 on the Standard Deck.
 
@@ -920,11 +924,11 @@ Deliver:
 - 3 undos per Blind
 - Classic Mode untouched, solver intact
 - Tests for scoring, shop, and Classic regression
-- `localStorage` in-progress Run save
+- `localStorage` in-progress Run save, playable from the static GitHub Pages build
 
-Exit criterion: a player can beat Ante 1 Small with no Relics; CI green.
+Exit criterion: a player can beat Ante 1 Small with no Relics; CI green; no backend required.
 
-### 8.7 Milestone 2 — Deck Enhancements, Boss Blinds & Juice
+### 8.8 Milestone 2 — Deck Enhancements, Boss Blinds & Juice
 
 **Goal:** Full 8-Ante Run with the complete Boss catalog, enhancements, and readable juice.
 
@@ -940,30 +944,31 @@ Deliver:
 - Mobile HUD pass on a 390 px-wide viewport
 - Pure Clear and early-clear bonuses
 
-Exit criterion: a full White Stake Run is playable start to Ante 8; Boss fixtures covered by tests.
+Exit criterion: a full White Stake Run is playable start to Ante 8 on the static client; Boss fixtures covered by tests.
 
-### 8.8 Milestone 3 — Meta-Progression, Stakes & D1 / Daily Runs
+### 8.9 Milestone 3 — Meta-Progression, Stakes, Codex & Daily Runs
 
-**Goal:** Reasons to start another Run, plus optional online Daily competition.
+**Goal:** Reasons to start another Run, fully playable on GitHub Pages with `localStorage`.
 
 Deliver:
 
 - Six Starter Decks and eight Stakes
 - Codex, unlocks, Run history, stats
-- Daily Run with shared seed
-- Pages Functions + D1 profile, complete-run, leaderboard
-- Offline fallback to `localStorage`
-- Server-side score replay for Daily submissions
+- Daily Run with a client-computed UTC date seed and personal bests
+- All meta state in `localStorage` (`impossible.run.profile`, `impossible.run.history`, `impossible.run.daily`)
+- Classic achievements remain on their existing `achievements` key
 
-Exit criterion: unlocks persist across reloads; Daily leaderboard works locally with Wrangler; Classic achievements remain intact.
+Exit criterion: unlocks, Codex, and Run History persist across reloads on the static GitHub Pages build; Classic achievements remain intact; no Cloudflare, Wrangler, or D1 dependency.
 
-### 8.9 Non-goals for these milestones
+### 8.10 Non-goals for these milestones
 
 - Native apps
 - Accounts / OAuth
 - Changing Classic deal fairness or solver encoding
-- Multiplayer besides Daily leaderboards
+- Cloudflare Pages, Pages Functions, or D1 (optional future upgrade only)
+- Global / cross-device leaderboards
 - Replacing Chakra UI or Create React App
+- Moving the live site off GitHub Pages
 
 ---
 
@@ -1010,3 +1015,4 @@ These numbers are the review baseline. Playtests after Milestone 1 should confir
 | Date | Change |
 | --- | --- |
 | 2027-01-01 | Initial studio design draft for Run Mode, grounded in v1.5.0 Classic sources |
+| 2027-01-01 | Hosting corrected to GitHub Pages; core milestones specified as 100% client-side `localStorage`; Cloudflare Pages / D1 marked optional future upgrade |
