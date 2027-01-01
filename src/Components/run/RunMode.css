@@ -599,8 +599,10 @@
 }
 
 .outcome-screen.defeat .outcome-emblem {
-  opacity: 0.88;
-  filter: grayscale(0.25) drop-shadow(0 8px 16px rgba(0, 0, 0, 0.35));
+  font-size: 84px;
+  opacity: 1;
+  color: #c4b5fd;
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.45));
 }
 
 .outcome-kicker {
@@ -757,6 +759,7 @@
 
 @media (max-height: 700px) {
   .outcome-emblem { font-size: 48px; }
+  .outcome-screen.defeat .outcome-emblem { font-size: 64px; }
   .outcome-screen h1 { font-size: 30px; }
   .outcome-body { padding-top: 10px; }
 }
@@ -777,5 +780,12 @@
     margin: 0 auto;
     border-left: 1px solid rgba(255,255,255,0.06);
     border-right: 1px solid rgba(255,255,255,0.06);
+  }
+
+  .outcome-body,
+  .outcome-actions {
+    width: min(520px, 100%);
+    margin-left: auto;
+    margin-right: auto;
   }
 }
