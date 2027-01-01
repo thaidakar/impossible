@@ -124,7 +124,7 @@ Start Run
 2. **Play.** The player Clears, Moves, Draws, uses a Consumable, or (once the Target Score is met) chooses **Cash Out**. Combo Streak, Relic triggers, and the live score update after every scoring event.
 3. **Blind Resolution.** The Blind ends when any of the following is true:
    - The player cashes out after meeting the Target Score.
-   - The deck is empty and no legal Clear remains (and no held Consumable can create one). Score is compared to the Target.
+   - The deck is empty, **no legal Clear remains, and no legal Move remains** (and no held Consumable can create a Clear or a Move). Score is compared to the Target.
    - A Pure Clear is achieved (`hasWon` shape: one row of four Aces, empty deck). Resolution is automatic and awards the Pure Clear bonuses.
 4. **Cash Out.** Pay Gold (§4). Show a breakdown: base Blind reward, unused-draw bonus, interest, Pure Clear, Relic payouts.
 5. **Shop.** Buy Relics, Consumables, packs, and vouchers. Reroll, sell, then leave for the next Blind.
@@ -134,7 +134,17 @@ If Resolution score is below the Target Score, the Run ends. Endless records the
 
 ### 2.3 Target Score scaling
 
-Target Scores assume a Standard Deck, White Stake, and a competent line that clears roughly 22–32 cards in Ante 1. Relics and xMult are required from mid-run onward.
+Run Mode deals are random seeded shuffles, not Classic solver deals. Target Scores are calibrated against a 3,000-deal Monte Carlo of Standard 52-card shuffles played to exhaustion with a greedy policy (clear when legal, preferring column-opens and lower ranks; move only when it creates a Clear; otherwise Draw). No Relics, White Stake.
+
+| Percentile | Clears | Blind score |
+| --- | ---: | ---: |
+| 10th | 23 | 365 |
+| 25th | 28 | 529 |
+| 50th | 33 | 854 |
+| 75th | ~38 | 1,289 |
+| Mean | 32.8 | ~940 |
+
+Beat rates for that greedy no-Relic line: 300 → 94.7%, 450 → 82.4%, 600 → 68.8%, 550 → 73.0%, 850 → 50.4%, 1,100 → 35.3%. Ante 1 Small sits just under the 10th percentile so a stalled deal can still fail. Ante 2 Big / Boss expect Shop Relics.
 
 Let `ante` be 1-based. Small Blind base:
 
@@ -144,32 +154,32 @@ Big(ante)   = roundTo50( Small(ante) * 1.5 )
 Boss(ante)  = roundTo50( Small(ante) * 2.0 )
 ```
 
-`roundTo50` rounds to the nearest 50.
+`roundTo50(x)` rounds to the nearest 50. Exact halfway values round **up** (525 → 550, 825 → 850). The same rule applies to every Ante, including Endless.
 
 | Ante | Small | Big | Boss |
 | --- | ---: | ---: | ---: |
 | 1 | 300 | 450 | 600 |
-| 2 | 550 | 800 | 1,050 |
-| 3 | 900 | 1,350 | 1,850 |
+| 2 | 550 | 850 | 1,100 |
+| 3 | 900 | 1,350 | 1,800 |
 | 4 | 1,600 | 2,400 | 3,200 |
 | 5 | 2,800 | 4,200 | 5,600 |
 | 6 | 4,900 | 7,350 | 9,800 |
 | 7 | 8,600 | 12,900 | 17,200 |
-| 8 | 15,050 | 22,600 | 30,100 |
+| 8 | 15,100 | 22,650 | 30,200 |
 
-Endless continues the same formula. Ante 9 Small is about 26,350; Ante 12 Small is about 141,000. xMult Relics and Glass / Steel enhancements are the intended Endless tools.
+Endless continues the same formula. Ante 9 Small is 26,400; Ante 12 Small is 141,450. xMult Relics and Glass / Steel enhancements are the intended Endless tools.
 
-Stakes multiply every Target Score (§6.2).
+Stakes multiply every Target Score (§6.2), then `roundTo50` is applied again.
 
 ### 2.4 Worked Ante 1 Small example
 
-A Standard deal, no Relics:
+A median random Standard deal, no Relics, greedy play to exhaustion:
 
-- 26 clears, average 8 Chips, Combo Streaks of length 2–4.
+- 33 clears, score about 850.
 - Combo Mult on a streak: first clear ×1, second ×2, third ×3, then reset on Draw.
-- Approximate total: ~26 × 8 × 1.8 ≈ 375, which beats 300 and can reach the Big Blind’s 450 with tighter streaks or a column-clear Chip bonus.
+- Column-open BoardChips add 15 / 25 / 40 on the Clear that opens 1 / 2 / 3 columns.
 
-This is the onboarding target: Ante 1 Small is beatable with Classic skill plus awareness of Combo Streaks.
+Ante 1 Small at 300 is below the 10th-percentile score (365), so a typical line passes and a badly stalled deal can still miss. Ante 1 Big at 450 and Boss at 600 sit between the 10th and 25th percentiles: Combo Streaks and column opens decide those Blinds. The earlier “26 × 8 × 1.8 ≈ 375” sketch under-counted Combo Mult and is retired.
 
 ### 2.5 Skip (Small and Big only)
 
@@ -183,26 +193,28 @@ Before a Small or Big Blind, the player may **Skip** and take a Tag instead of p
 | **Marker** | Next Blind’s Target Score is 20% lower |
 | **Double Down** | Next played Blind pays double Gold; Target Score +25% |
 
-Skip is a greed valve. It is in the Milestone 1 slice as a single Tag roll so the Ante structure matches the intended decision loop.
+Skip is a greed valve. **Skip Tags ship in Milestone 2**, together with the full 8-Ante loop. Milestone 1 Antes 1–2 always play Small and Big; there is no Skip button in that slice.
 
 ### 2.6 Boss Blind catalog
 
 Bosses are chosen from the catalog with the run RNG, without replacement within a Run until the catalog is exhausted. Endless reshuffles. Each Boss changes the four-column table.
 
+**Ante 1 Boss pool** is only **The Lock** and **The Drought**. **The Monochrome** and **The Pillar** enter from Ante 2 onward. Milestone 1 therefore uses Lock / Drought on the Ante 1 Boss, and may roll Monochrome / Pillar on the Ante 2 Boss.
+
 | # | Name | Twist | Why it fits this board |
 | --- | --- | --- | --- |
 | 1 | **The Lock** | Open-column Moves are disabled. Clears still open columns, but the gap stays empty until the next Draw fills it. | Removes the main deadlock-break verb. Planning Clears matters more than sliding. |
 | 2 | **The Drought** | The deck starts with 20 cards (five Draws) after the opening four rows. Remaining cards are set aside and return after the Blind. | Fewer chances to rebuild the bottom row. Combo Streaks become the score engine. |
-| 3 | **The Monochrome** | Only one color may be cleared this Blind (red or black, rolled at Deal). The other color can still be Moved and can still act as the “higher card” support. | Suit reading stays; half the Clears vanish. Same-color Relics spike or brick. |
+| 3 | **The Monochrome** | One color is debuffed (red or black, rolled at Deal). A debuffed card may still be Cleared when the usual same-suit support exists. That Clear scores **0 Chips**, awards **no Combo increment**, and fires no scoring Relic hooks. The card still leaves the board, can open a column, and can be Moved. The live color scores normally. | Suit reading stays. Debuffed cards remain a board resource instead of a hard legality lock that deadlocks the four-column row. Same-color Relics spike or brick. |
 | 4 | **The Pillar** | One column (rolled) cannot be Cleared. Cards there can still support Clears in other columns and can be Moved if a gap exists. | Creates a permanent support column. Opening the other three columns is the puzzle. |
 | 5 | **The Taxman** | Every Draw costs $1. If Gold is 0, the Draw still happens and Gold stays 0, but the unused-draw Cash Out bonus is halved. | Economy pressure on a verb the Classic game treats as free. |
 | 6 | **The Court Ban** | Jacks, Queens, and Kings cannot be Cleared. They still support lower cards of their suit. | Face-card builds stall; pip cards become the score line. |
 | 7 | **The High Deal** | The Blind opens with six rows (24 cards) instead of four. Deck holds 28 cards (seven Draws). | Taller stacks, more buried cards, more Move decisions. Matches the current board’s vertical scroll (`App.tsx` board height 500). |
-| 8 | **The Closed Draw** | A Draw does **not** fill open top-row gaps. Open columns stay open; new cards land only on columns that still have a visible top card, plus a new bottom row for those columns. | Breaks the Classic rule that drawing resets `openColumns`. Gaps persist as a resource and a hazard. |
-| 9 | **The Mirror** | A Clear is legal only when the supporting higher card is the **same color** as the cleared card, in addition to the usual same-suit rule. Because suit already implies color, this Boss instead requires the supporting card to sit in an **adjacent** column (column 0 supports 1; column 3 supports 2; columns 1 and 2 support both neighbors). | Spatial reading of the four-column row. Edge columns are weaker. |
+| 8 | **The Closed Draw** | A Draw still takes up to four cards from the deck, one intended for each column. If a column’s top cell is open, that column’s drawn card is **returned to the bottom of the deck** in draw order and the gap stays open. Columns with a visible top card receive their card as usual: fill the topmost hidden cell, otherwise land on the new bottom row. `openColumns` is **not** cleared. Deck size may stop being a multiple of 4 for the rest of this Blind. | Breaks the Classic rule that drawing fills every gap and resets `openColumns`. Gaps persist as a resource and a hazard. Cards meant for empty columns stay in the deck instead of vanishing or stacking onto another column. |
+| 9 | **The Mirror** | A Clear is legal only when the supporting higher same-suit card sits in an **adjacent** column. Column 0 may be supported only by column 1. Column 3 may be supported only by column 2. Columns 1 and 2 may be supported by either neighbor. A higher same-suit card two or three columns away does not count. | Spatial reading of the four-column row. Edge columns are weaker. The Mirror name refers to neighboring columns reflecting support across the shared edge. |
 | 10 | **The Ace Ceiling** | While an Ace occupies a bottom-row cell, no card of that Ace’s suit may be Cleared. Moving the Ace off the bottom row (or covering it with a Draw) lifts the ceiling. | Turns the four Aces from inert trophies into active blockers. Ace Hunter builds must play around them. |
 
-Boss Target Scores already sit at 2× Small. The twist is the real difficulty. Relics that break rules (Same-Color Clearing, Ace Clears) are legal answers unless a Boss text explicitly forbids them. **The Court Ban** and **The Monochrome** still apply to rule-breaking Clears of those ranks/colors.
+Boss Target Scores already sit at 2× Small. The twist is the real difficulty. Relics that break rules (Same-Color Clearing, Ace Clears) are legal answers unless a Boss text explicitly forbids them. **The Court Ban** still blocks Clears of faces. **The Monochrome** still applies to rule-breaking Clears of the debuffed color: those Clears are legal when support exists, and they score 0.
 
 ### 2.7 Deadlock and fail
 
@@ -214,7 +226,7 @@ Run Mode expects deadlocks. Recovery tools, in order:
 2. Draw, if the deck has cards.
 3. Play a Consumable.
 4. Cash Out, if the Target Score is already met.
-5. If the deck is empty, no Clear is legal, and the Target Score is unmet: the Blind fails and the Run ends.
+5. If the deck is empty, no Clear is legal, **no Move is legal**, and the Target Score is unmet: the Blind fails and the Run ends.
 
 There is no row-height fail state in this design. The earlier Sanctum “Taller Table” idea is retired; board height is a Boss and UX concern, not a life total.
 
@@ -276,6 +288,7 @@ A **Combo Streak** is a chain of Clears with no Draw between them. Moves do **no
 | --- | --- |
 | Blind starts | 0 |
 | Clear | Combo += 1 |
+| Monochrome debuffed Clear | unchanged (0 Chips, no Combo increment) |
 | Move | unchanged |
 | Draw | Combo = 0 |
 | Consumable that is not a Clear | unchanged, unless the card text says otherwise |
@@ -322,9 +335,9 @@ PureClearScore = floor( 150 × current ClearMult × current ClearXMult )
 
 Pure Clear is optional. A player can Cash Out at 600 / 600 with twenty cards still buried and still pass the Blind.
 
-### 3.6 End-of-deck resolution and early-clear bonus
+### 3.6 End-of-deck resolution, early-clear bonus, and Overscore
 
-When the deck hits 0, the HUD switches to **Last Chance**: remaining legal Clears are the only score left. When no legal Clear remains, Resolution runs.
+When the deck hits 0, the HUD switches to **Last Chance**: remaining legal Clears and Moves are the only actions left. When no legal Clear remains **and** no legal Move remains, Resolution runs.
 
 **Early-clear bonus** (score, not Gold): if the player Cashes Out with the Target Score met and at least one Draw still unused:
 
@@ -336,6 +349,14 @@ unusedDraws = floor(deck.length / 4)
 This rewards efficient lines that beat the Blind without emptying the deck. Gold for unused Draws is separate (§4.1).
 
 If the deck is empty and the Target Score is met, EarlyClearScore is 0; Pure Clear may still apply.
+
+**Overscore Bonus** (Gold): paid at Cash Out or successful Resolution when Blind score exceeds the Target Score:
+
+```
+OverscoreGold = min( 8, floor( (BlindScore - TargetScore) / 100 ) )
+```
+
+Cashing out the moment the Target is met keeps unused-Draw Gold and the early-clear score bonus. Pushing a hot Combo Streak risks a later deadlock, spends those leftover Draws, and converts surplus score into Overscore Gold (every 100 points over Target pays $1, cap $8). A player who beats Ante 1 Small (300) and rides the median ~850 line earns Overscore $5, which can outweigh the unused-Draw Gold they gave up. That is the cash-out versus push tension.
 
 ### 3.7 Undo rules
 
@@ -362,9 +383,9 @@ Run undo exists because Aces Up is a planning puzzle. Three undos keep mis-taps 
 
 For a single Clear, resolve in this order so Relic text stays deterministic:
 
-1. Legality (`canRemove`, plus Boss / Relic rule breaks).
-2. Increment Combo.
-3. Collect RankChips + EnhancementChips + BoardChips.
+1. Legality (`canRemove`, plus Boss / Relic rule breaks). Monochrome debuffed cards remain legal when suit support exists.
+2. Increment Combo, unless this is a Monochrome debuffed Clear.
+3. Collect RankChips + EnhancementChips + BoardChips. A Monochrome debuffed Clear sets ClearChips, ClearMult, and ClearScore to 0 and skips scoring Relic hooks.
 4. Fire Relic `onClear` hooks left to right in Relic slot order (Chips, then +Mult, then ×Mult).
 5. Apply Glass ×2 if the Cleared card is Glass.
 6. Compute `ClearScore`, add to Blind score.
@@ -394,6 +415,7 @@ Classic Mode does not show Chips, Mult, or Target Score. `cleared` remains the C
 | Interest | $1 per $5 held at Cash Out, max $5 (so $25+ held pays $5) |
 | Pure Clear | +$4 |
 | Early Cash Out with ≥ 4 unused Draws | +$1 extra (on top of unused-Draw Gold) |
+| Overscore Bonus | $1 per 100 points over Target Score, max $8 (§3.6) |
 | Gold enhancement Cleared | +$1 each, paid immediately during Play |
 | Relic payouts | As printed on the Relic |
 
@@ -409,7 +431,7 @@ Failed Blinds pay nothing. The Run ends.
 | Crimson Deck | $8 |
 | Other Starter Decks | $4 unless printed otherwise |
 
-$4 plus a skipped Small (Purse Tag +$8) is enough to buy a Common Relic before the first Shop if the player prefers to play the Blind.
+Starting $4 plus the Small Blind $3 is enough to buy a Common Relic in Shop 1. Skip Tags, including Purse, arrive in Milestone 2.
 
 ### 4.3 Shop layout
 
@@ -450,6 +472,16 @@ A Relic already owned is not offered again in the same Run.
 
 ### 4.5 Reroll
 
+**Shop 1** (the first Shop of the Run, after Ante 1 Small):
+
+```
+RerollCost = 3 + rerollsThisShop
+```
+
+First reroll $3, second $4, and so on. After a Small Blind the player often holds about $7 before unused-Draw Gold; a $3–$4 first reroll is affordable without skipping the Common Relic buy.
+
+**Every later Shop:**
+
 ```
 RerollCost = 5 + rerollsThisShop
 ```
@@ -465,7 +497,7 @@ First reroll $5, second $6, and so on. Reroll refreshes Relic, Consumable, and P
 | **Haggle** | Shop prices −$1 (minimum $1) |
 | **Overstock** | Relic shop slots 2 → 3 |
 | **Seed Money** | Interest cap $5 → $8 |
-| **Clearance** | Reroll starts at $3 instead of $5 |
+| **Clearance** | Later Shops start reroll at $3 instead of $5. Shop 1 already starts at $3. |
 
 Each voucher appears at most once per Run.
 
@@ -512,8 +544,8 @@ Trigger hooks used by the engine (§8):
 | R03 | **Spade Bias** | $5 | `onClear` | Cleared Spades give +8 Chips. | Suit Mastery |
 | R04 | **Heart Bias** | $5 | `onClear` | Cleared Hearts give +8 Chips. | Suit Mastery |
 | R05 | **Gap Filler** | $5 | `onColumnOpen` | +$1 when a column opens. | Open Column / Economy |
-| R06 | **Court Cards** | $5 | `onClear` | Cleared J/Q/K give +4 Mult. | Face Cards |
-| R07 | **Pip Line** | $5 | `onClear` | Cleared 2–10 give +12 Chips. | Face Cards (inverse) |
+| R06 | **Court Cards** | $5 | `onClear` | Cleared J/Q/K give +6 Mult. | Face Cards |
+| R07 | **Pip Line** | $5 | `onClear` | Cleared 2–10 give +4 Chips. | Face Cards (inverse) |
 | R08 | **Spare Change** | $5 | `onCashOut` | +$2 if Gold after Cash Out rewards is below $10. | Economy |
 
 #### Uncommon (7)
@@ -550,7 +582,7 @@ Trigger hooks used by the engine (§8):
 - Combo / Streak wants few Draws and Relics R01, R09, R16.
 - Suit Mastery wants deck sculpting toward one or two suits plus R03/R04/R10/R17.
 - Open Column wants aggressive top-row Clears and R05/R11/R18.
-- Face Cards wants Court-heavy decks and R06/R12; **The Court Ban** is the hard counter.
+- Face Cards wants Court-heavy decks and R06/R12; **The Court Ban** is the hard counter. R06 at +6 Mult is the Face payoff now that R07 is +4 Chips rather than +12.
 - Ace Hunter wants Aces on the bottom row (R13) or Ace Clears (R19), with R21 as the Pure Clear payoff.
 - Economy wants Gold enhancements, R08/R14, and interest.
 - Rule-Breakers (R15, R19, R22) rewrite `canRemove`. Bosses that mention suit, color, or adjacency still apply on top of the rewritten rule unless the Boss text says otherwise.
@@ -916,12 +948,13 @@ That work would sit on top of the client-side `localStorage` profile. It is not 
 Deliver:
 
 - Title choice: Classic | Run
-- Antes 1–2, Small / Big / Boss (Boss pool of 4: Lock, Drought, Monochrome, Pillar)
-- Scoring: Rank Chips, Combo Streak, column-open bonus, Target Scores
-- Cash Out Gold: base, unused Draws, interest
-- Shop: 2 Relics, 2 Consumables, reroll, sell
+- Antes 1–2, Small / Big / Boss. Ante 1 Boss pool: Lock, Drought. Ante 2 Boss pool: Lock, Drought, Monochrome, Pillar
+- Scoring: Rank Chips, Combo Streak, column-open bonus, Target Scores, Overscore Bonus
+- Cash Out Gold: base, unused Draws, interest, Overscore
+- Shop: 2 Relics, 2 Consumables, reroll, sell. Shop 1 first reroll $3
 - Relics R01–R08 and Consumables C01–C04
 - 3 undos per Blind
+- No Skip Tags in Milestone 1
 - Classic Mode untouched, solver intact
 - Tests for scoring, shop, and Classic regression
 - `localStorage` in-progress Run save, playable from the static GitHub Pages build
@@ -935,10 +968,10 @@ Exit criterion: a player can beat Ante 1 Small with no Relics; CI green; no back
 Deliver:
 
 - Antes 1–8 + Endless entry
-- All 10 Bosses
+- All 10 Bosses, with Monochrome / Pillar still excluded from Ante 1
 - Remaining Relics R09–R22, Consumables C05–C08
 - Enhancements and Deck Mod packs
-- Vouchers, Skip Tags
+- Vouchers and Skip Tags (§2.5)
 - Relic reorder
 - Framer Motion deal / clear / popup / Relic bounce / Boss banner
 - Mobile HUD pass on a 390 px-wide viewport
@@ -976,7 +1009,7 @@ Exit criterion: unlocks, Codex, and Run History persist across reloads on the st
 
 These numbers are the review baseline. Playtests after Milestone 1 should confirm or adjust them before Milestone 2 content lands.
 
-1. Ante 1 Small at 300: confirm a no-Relic Standard line beats it at least 70% of the time for a player who understands Combo.
+1. Ante 1 Small at 300: the 3,000-deal greedy sample beat it 94.7% of the time. Confirm human no-Relic lines stay near that band, and that Ante 1 Boss at 600 (~69% greedy) still teaches Combo play.
 2. ComboMult = Combo − 1: confirm late Antes still need Relic xMult rather than Combo alone.
 3. Three undos on White Stake: confirm phone mis-taps are recoverable without making Bosses trivial.
 4. Glass 1-in-4 destroy: confirm decks do not evaporate before Ante 6.
@@ -987,13 +1020,16 @@ These numbers are the review baseline. Playtests after Milestone 1 should confir
 
 ## Appendix A — Classic rules recap (from the live engine)
 
-1. Build a 52-card deck, shuffle, deal four rows of four. 36 cards remain.
-2. Only the bottom-most visible card of each column can be acted on.
-3. Tap a card: if a higher card of the same suit is on another column’s bottom row, Clear it. Aces never Clear.
-4. If the card cannot Clear and a column is open, the tap Moves it into the first open column. Right-click / long-press always tries to Move.
-5. Clearing a top-row card opens that column. Drawing fills every open gap and adds a new bottom row as needed.
-6. Win when the deck is empty and the only remaining cards are the four Aces.
-7. Every Classic deal is solver-verified. If the deck is empty and the board is not won, **Show winning path** replays a stored solution.
+1. Classic Mode on `main` does **not** shuffle a fresh random 52-card deck for the player. `createSolvableDeal()` in `src/Logic/GameSolver.ts` picks one of sixteen solver-verified base decks in `src/Logic/SolvableDecks.ts`, then applies random suit and column permutations. That yields 9,216 distinct deals, each with a stored winning path in `src/Logic/SolvableSolutions.ts`.
+2. Deal four rows of four from that ordered deck. 36 cards remain.
+3. Only the bottom-most visible card of each column can be acted on.
+4. Tap a card: if a higher card of the same suit is on another column’s bottom row, Clear it. Aces never Clear.
+5. If the card cannot Clear and a column is open, the tap Moves it into the first open column. Right-click / long-press always tries to Move.
+6. Clearing a top-row card opens that column. Drawing fills every open gap and adds a new bottom row as needed.
+7. Win when the deck is empty and the only remaining cards are the four Aces.
+8. If the deck is empty and the board is not won, **Show winning path** replays the stored solution for that deal.
+
+Run Mode uses seeded random shuffles of the run deck. Classic Mode keeps the solver-verified permutation deals.
 
 ## Appendix B — Glossary
 
@@ -1016,3 +1052,4 @@ These numbers are the review baseline. Playtests after Milestone 1 should confir
 | --- | --- |
 | 2027-01-01 | Initial studio design draft for Run Mode, grounded in v1.5.0 Classic sources |
 | 2027-01-01 | Hosting corrected to GitHub Pages; core milestones specified as 100% client-side `localStorage`; Cloudflare Pages / D1 marked optional future upgrade |
+| 2027-01-01 | Review pass: Monochrome 0-Chip Clears, Ante 1 Boss pool, Mirror / Closed Draw rules, consistent `roundTo50` table, random-deal score calibration, Pip Line / Court Cards / Overscore / Shop 1 reroll, Skip Tag milestone, Blind-end Moves, Classic solver deals in Appendix A |
