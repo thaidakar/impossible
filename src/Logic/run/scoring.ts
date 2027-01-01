@@ -1,6 +1,6 @@
 import { CardVal, Suite } from "../Deck";
 import { allBottomCards, isFace, isPip } from "./cards";
-import { findSupport, isDebuffedClear } from "./rules";
+import { hasFaceSupport, isDebuffedClear } from "./rules";
 import { BlindState, RANK_CHIPS, RelicId, RunCard, ScoreBreakdown } from "./types";
 
 export interface ClearScoreInput {
@@ -97,12 +97,9 @@ export function scoreClear(input: ClearScoreInput): ScoreBreakdown {
       labels.push("Suit Choir +6");
     }
   }
-  if (relics.indexOf("R12") !== -1) {
-    const support = findSupport(blind, card, column, relics);
-    if (support && isFace(support.card.val)) {
-      mult += 7;
-      labels.push("Royal Support +7");
-    }
+  if (relics.indexOf("R12") !== -1 && hasFaceSupport(blind, card, column, relics)) {
+    mult += 7;
+    labels.push("Royal Support +7");
   }
 
   let xmult = 1;

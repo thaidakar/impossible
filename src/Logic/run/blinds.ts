@@ -93,6 +93,11 @@ export function unusedDraws(deckLength: number): number {
   return Math.floor(deckLength / 4);
 }
 
+export function remainingDraws(deckLength: number, bossId?: BossId): number {
+  if (bossId === "twinDraw") return Math.ceil(deckLength / 8);
+  return unusedDraws(deckLength);
+}
+
 export function overscoreGold(score: number, target: number): number {
   if (score >= target * 2) return 4;
   if (score >= target * 1.5) return 2;

@@ -344,10 +344,7 @@ export function applyGameMove(state: GameState, move: GameMove): GameState {
 
 export function hasWon(board: Card[][] | undefined, deckLength: number): boolean {
   if (board === undefined) return false;
-
-  if (board.length > 1 || deckLength > 0) return false;
-
-  if (!board[0].every(x => x.val === CardVal.Ace)) return false;
-
-  return true;
+  if (board.length !== 1 || deckLength !== 0) return false;
+  if (!board[0] || board[0].length !== 4) return false;
+  return board[0].every(card => !card.hidden && card.val === CardVal.Ace);
 }

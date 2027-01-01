@@ -551,6 +551,8 @@ describe("hasWon", () => {
     expect(hasWon([aces, row(c(Suite.Spade, CardVal.Two), c(Suite.Heart, CardVal.Three), c(Suite.Club, CardVal.Four), c(Suite.Diamond, CardVal.Five))], 0)).toBe(false);
     expect(hasWon([row(c(Suite.Spade, CardVal.Two), c(Suite.Heart, CardVal.Three), c(Suite.Club, CardVal.Four), c(Suite.Diamond, CardVal.Five))], 0)).toBe(false);
     expect(hasWon(undefined, 0)).toBe(false);
+    expect(hasWon([], 0)).toBe(false);
+    expect(hasWon([row(h(Suite.Spade, CardVal.Ace), h(Suite.Heart, CardVal.Ace), h(Suite.Club, CardVal.Ace), h(Suite.Diamond, CardVal.Ace))], 0)).toBe(false);
   });
 });
 

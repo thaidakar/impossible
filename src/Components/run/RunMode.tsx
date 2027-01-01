@@ -25,6 +25,7 @@ import {
   recordRunEnd,
   recordRunStart,
   RELIC_BY_ID,
+  remainingDraws,
   rerollCost,
   rerollCurrentShop,
   RunCard,
@@ -36,8 +37,9 @@ import {
   tapGap,
   targetScoreFor,
   undoMove,
-  unusedDraws,
 } from "../../Logic/run";
+import { canReplaceBuy } from "../../Logic/run/shop";
+import { OutcomeScreen } from "./OutcomeScreen";
 import "./RunMode.css";
 
 interface Popup {
@@ -49,7 +51,7 @@ interface Popup {
 }
 
 const reducedMotion = () =>
-  typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
   const [run, setRun] = React.useState<RunState | null>(() => loadRun());
@@ -65,6 +67,7 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
   const popupId = React.useRef(0);
   const recordedEnd = React.useRef(false);
   const longPress = React.useRef<number | null>(null);
+  const longPressFired = React.useRef(false);
 
   const commit = React.useCallback((next: RunState) => {
     setRun(next);
@@ -83,6 +86,7 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
   React.useEffect(() => {
     if (!run || run.phase !== "blind") return;
     const onKey = (event: KeyboardEvent) => {
+      if (inspect !== null || confirmAbandon || replaceBuy) return;
       if (event.key === " ") {
         event.preventDefault();
         commit(drawCards(run));
@@ -90,7 +94,7 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [run, commit]);
+  }, [run, commit, inspect, confirmAbandon, replaceBuy]);
 
   React.useEffect(() => {
     if (!run?.juice || run.juice.kind !== "clear") return;
@@ -101,7 +105,7 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
     setPopups(prev => [
       ...prev.slice(-3),
       { id, text: `+${chips} Chips`, kind: "chips", x: 18 + ((run.juice?.column ?? 0) * 22), y: 42 },
-      { id: id + 0.1, text: `×${mult} Mult`, kind: "mult", x: 22 + ((run.juice?.column ?? 0) * 22), y: 50 },
+      { id: id + 0.1, text: (run.juice?.xmult ?? 1) > 1 ? `×${mult} Mult ×${run.juice?.xmult}` : `×${mult} Mult`, kind: "mult", x: 22 + ((run.juice?.column ?? 0) * 22), y: 50 },
       { id: id + 0.2, text: `+${score}`, kind: "score", x: 26 + ((run.juice?.column ?? 0) * 22), y: 34 },
     ]);
     popupId.current += 1;
@@ -152,17 +156,19 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
 
   if (run.phase === "won" || run.phase === "lost") {
     return (
-      <div className="run-start">
-        <h1>{run.phase === "won" ? "Run complete" : abandoned ? "Run abandoned" : "Blind missed"}</h1>
-        <p>Ante {run.ante} · Score {run.runScore} · Gold ${run.gold}</p>
-        <button onClick={startRun}>New Run</button>
-        <button className="ghost" onClick={onClassic}>Classic Mode</button>
-      </div>
+      <OutcomeScreen
+        kind={run.phase === "won" ? "victory" : abandoned ? "abandon" : "defeat"}
+        run={run}
+        abandoned={abandoned}
+        primaryLabel="Deal Again"
+        onPrimary={startRun}
+        onClassic={onClassic}
+      />
     );
   }
 
   const targetReady = run.blind.score >= run.blind.targetScore;
-  const drawsLeft = unusedDraws(run.blind.deck.length);
+  const drawsLeft = remainingDraws(run.blind.deck.length, run.blind.bossId);
   const preview = run.blind.combo;
   const overlap = run.blind.board.length >= 6 ? -78 : run.blind.board.length >= 5 ? -70 : -58;
   const targetingId = run.targeting ? run.consumables[run.targeting.consumableIndex] : undefined;
@@ -177,9 +183,11 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
   };
 
   const pointerDown = (row: number, column: number) => {
+    longPressFired.current = false;
     longPress.current = window.setTimeout(() => {
       const card = run.blind.board[row]?.[column];
-      if (card && !card.hidden) {
+      if (card && !card.hidden && !card.faceDown) {
+        longPressFired.current = true;
         setInspect(`${displayName(card.val)}${card.suite}${isDebuffedClear(run.blind, card, column) ? " · Debuffed, scores 0" : ""}`);
       }
     }, 420);
@@ -192,13 +200,25 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
     }
   };
 
+  const bossChip = (() => {
+    if (!run.blind.bossId) return null;
+    const twist = BOSS_BY_ID[run.blind.bossId].twist;
+    if (run.blind.bossId === "pillar" && run.blind.bossMeta.lockedColumn !== undefined) {
+      return `${twist} Column ${run.blind.bossMeta.lockedColumn + 1} is locked.`;
+    }
+    if (run.blind.bossId === "monochrome" && run.blind.bossMeta.allowedColor) {
+      return `${twist} Only ${run.blind.bossMeta.allowedColor} scores.`;
+    }
+    return twist;
+  })();
+
   return (
     <div className="run-shell">
       <header className="run-hud">
         <div className="run-hud-main">
           <div className="run-kicker">
             <span>{blindLabel(run.ante, run.blind.kind, run.blind.bossId)}</span>
-            {run.blind.bossId && <span className="run-boss-chip">{BOSS_BY_ID[run.blind.bossId].twist}</span>}
+            {bossChip && <span className="run-boss-chip">{bossChip}</span>}
           </div>
           <div className="run-scoreline">
             <span className="run-score">{run.blind.score}</span>
@@ -297,6 +317,10 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
                     run={run}
                     stacked={ridx > 0}
                     onTap={() => {
+                      if (longPressFired.current) {
+                        longPressFired.current = false;
+                        return;
+                      }
                       if (card.hidden && run.blind.openColumns.indexOf(column) !== -1 && ridx === 0) onGapTap(column);
                       else onCardTap(ridx, column);
                     }}
@@ -378,15 +402,14 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
       </div>
 
       {run.phase === "cashout" && run.cashOut && (
-        <div className="run-overlay-panel">
-          <div className="run-sheet run-cashout-panel">
-            <h2>Blind cleared</h2>
-            {run.cashOut.lines.map(line => (
-              <p key={line.label}>{line.label}: {line.gold ? `+$${line.gold}` : ""} {line.score ? `+${line.score}` : ""}</p>
-            ))}
-            <p>Gold ${run.gold}</p>
-            <button className="run-price run-wide" onClick={() => commit(continueFromCashOut(run))}>Open Shop</button>
-          </div>
+        <div className="run-overlay-panel outcome-overlay">
+          <OutcomeScreen
+            kind="cashout"
+            run={run}
+            primaryLabel={run.ante >= 8 && run.blind.kind === "boss" ? "Claim Victory" : "Open Shop"}
+            onPrimary={() => commit(continueFromCashOut(run))}
+            onClassic={onClassic}
+          />
         </div>
       )}
 
@@ -400,10 +423,19 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
                   +${run.cashOut.goldGained}
                 </button>
               )}
-              <button className="run-price" onClick={() => commit(rerollCurrentShop(run))}>
+              <button className="run-price" onClick={() => {
+                setReplaceBuy(null);
+                commit(rerollCurrentShop(run));
+              }}>
                 Reroll ${rerollCost(run.shop.rerolls)}
               </button>
             </div>
+            {replaceBuy && (
+              <div className="run-banner">
+                <span>Tap an owned {replaceBuy.kind} to sell and replace it.</span>
+                <button className="run-cancel" onClick={() => setReplaceBuy(null)}>Cancel</button>
+              </div>
+            )}
             {receiptOpen && run.cashOut && (
               <div className="run-sheet">
                 {run.cashOut.lines.map(line => (
@@ -425,8 +457,10 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
                       className="run-price"
                       disabled={offer.sold}
                       onClick={() => {
-                        if (run.relics.length >= run.relicSlots) setReplaceBuy({ kind: "relic", index });
-                        else commit(buyShopItem(run, "relic", index));
+                        if (run.relics.length >= run.relicSlots) {
+                          const affordable = run.relics.some((_, replaceIndex) => canReplaceBuy(run, "relic", index, replaceIndex));
+                          if (affordable) setReplaceBuy({ kind: "relic", index });
+                        } else commit(buyShopItem(run, "relic", index));
                       }}
                     >
                       {offer.sold ? "Sold" : `$${offer.price}`}
@@ -447,8 +481,10 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
                       className="run-price"
                       disabled={offer.sold}
                       onClick={() => {
-                        if (run.consumables.length >= run.consumableSlots) setReplaceBuy({ kind: "consumable", index });
-                        else commit(buyShopItem(run, "consumable", index));
+                        if (run.consumables.length >= run.consumableSlots) {
+                          const affordable = run.consumables.some((_, replaceIndex) => canReplaceBuy(run, "consumable", index, replaceIndex));
+                          if (affordable) setReplaceBuy({ kind: "consumable", index });
+                        } else commit(buyShopItem(run, "consumable", index));
                       }}
                     >
                       {offer.sold ? "Sold" : `$${offer.price}`}
@@ -461,6 +497,7 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
                 {run.relics.map((id, index) => (
                   <button key={id} className="run-price" onClick={() => {
                     if (replaceBuy?.kind === "relic") {
+                      if (!canReplaceBuy(run, "relic", replaceBuy.index, index)) return;
                       commit(buyShopItemReplacing(run, "relic", replaceBuy.index, index));
                       setReplaceBuy(null);
                     } else {
@@ -474,6 +511,7 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
                 {run.consumables.map((id, index) => (
                   <button key={`${id}-${index}`} className="run-price" onClick={() => {
                     if (replaceBuy?.kind === "consumable") {
+                      if (!canReplaceBuy(run, "consumable", replaceBuy.index, index)) return;
                       commit(buyShopItemReplacing(run, "consumable", replaceBuy.index, index));
                       setReplaceBuy(null);
                     } else {
@@ -487,7 +525,10 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
             </div>
             <div className="run-shop-bottom">
               <button className="run-undo" onClick={() => setConfirmAbandon(true)}>Abandon</button>
-              <button className="run-cash" onClick={() => commit(leaveShop(run))}>
+              <button className="run-cash" onClick={() => {
+                setReplaceBuy(null);
+                commit(leaveShop(run));
+              }}>
                 {run.blindIndex === 0
                   ? `Next · Big ${targetScoreFor(run.ante, "big")}`
                   : run.blindIndex === 1
@@ -551,10 +592,10 @@ const RunCardView = ({
     hidden && !gap ? "cleared" : "",
     card.faceDown ? "facedown" : "",
     red && !card.faceDown && !hidden ? "red" : "",
-    card.val === "14" && row === 0 && !hidden ? "gold-ace" : "",
+    card.val === "14" && row === 0 && !hidden && !card.faceDown ? "gold-ace" : "",
     preview ? "legal" : "",
     targetable ? "targetable" : "",
-    !hidden && isDebuffedClear(run.blind, card, column) ? "debuffed" : "",
+    !hidden && !card.faceDown && isDebuffedClear(run.blind, card, column) ? "debuffed" : "",
   ].filter(Boolean).join(" ");
 
   return (
@@ -565,7 +606,7 @@ const RunCardView = ({
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
       onPointerLeave={onPointerUp}
-      aria-label={hidden ? "empty column" : `${displayName(card.val)} ${card.suite}`}
+      aria-label={hidden ? "empty column" : card.faceDown ? "face-down card" : `${displayName(card.val)} ${card.suite}`}
     >
       {!hidden && !card.faceDown && (
         <>

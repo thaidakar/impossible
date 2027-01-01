@@ -9,13 +9,14 @@ export interface SupportHit {
   row: number;
 }
 
-export function findSupport(
+export function findAllSupports(
   blind: BlindState,
   card: RunCard,
   column: number,
   relics: RelicId[]
-): SupportHit | null {
+): SupportHit[] {
   const colorblind = relics.indexOf("R15") !== -1;
+  const hits: SupportHit[] = [];
   for (let other = 0; other < 4; other++) {
     if (other === column) continue;
     const bottom = visibleBottom(blind.board, other);
@@ -23,13 +24,32 @@ export function findSupport(
     const higher = +bottom.card.val > +card.val;
     if (!higher) continue;
     if (bottom.card.suite === card.suite) {
-      return { card: bottom.card, column: other, row: bottom.row };
+      hits.push({ card: bottom.card, column: other, row: bottom.row });
+      continue;
     }
     if (colorblind && cardColor(bottom.card.suite) === cardColor(card.suite)) {
-      return { card: bottom.card, column: other, row: bottom.row };
+      hits.push({ card: bottom.card, column: other, row: bottom.row });
     }
   }
-  return null;
+  return hits;
+}
+
+export function findSupport(
+  blind: BlindState,
+  card: RunCard,
+  column: number,
+  relics: RelicId[]
+): SupportHit | null {
+  return findAllSupports(blind, card, column, relics)[0] ?? null;
+}
+
+export function hasFaceSupport(
+  blind: BlindState,
+  card: RunCard,
+  column: number,
+  relics: RelicId[]
+): boolean {
+  return findAllSupports(blind, card, column, relics).some(hit => isFace(hit.card.val));
 }
 
 export function aceCeilingDebuffs(blind: BlindState, card: RunCard): boolean {

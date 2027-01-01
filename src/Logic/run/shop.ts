@@ -74,15 +74,45 @@ export function buyOffer(state: RunState, kind: "relic" | "consumable", index: n
   };
 }
 
+export function sellValueFor(state: RunState, kind: "relic" | "consumable", index: number): number {
+  if (kind === "relic") {
+    const id = state.relics[index];
+    return id ? Math.max(1, Math.floor(RELIC_BY_ID[id].cost / 2)) : 0;
+  }
+  const id = state.consumables[index];
+  return id ? Math.max(1, Math.floor(CONSUMABLE_BY_ID[id].cost / 2)) : 0;
+}
+
+export function canReplaceBuy(
+  state: RunState,
+  kind: "relic" | "consumable",
+  index: number,
+  replaceIndex: number
+): boolean {
+  if (state.phase !== "shop" || !state.shop) return false;
+  const offers = kind === "relic" ? state.shop.relics : state.shop.consumables;
+  const offer = offers[index];
+  if (!offer || offer.sold) return false;
+  if (kind === "relic") {
+    if (!state.relics[replaceIndex]) return false;
+    if (state.relics.indexOf(offer.defId as RelicId) !== -1 && state.relics[replaceIndex] !== offer.defId) return false;
+  } else if (!state.consumables[replaceIndex]) {
+    return false;
+  }
+  return state.gold + sellValueFor(state, kind, replaceIndex) >= offer.price;
+}
+
 export function buyOfferReplacing(
   state: RunState,
   kind: "relic" | "consumable",
   index: number,
   replaceIndex: number
 ): RunState {
+  if (!canReplaceBuy(state, kind, index, replaceIndex)) return state;
   const sold = kind === "relic" ? sellRelic(state, replaceIndex) : sellConsumable(state, replaceIndex);
   if (sold === state) return state;
-  return buyOffer(sold, kind, index);
+  const bought = buyOffer(sold, kind, index);
+  return bought === sold ? state : bought;
 }
 
 export function sellRelic(state: RunState, index: number): RunState {

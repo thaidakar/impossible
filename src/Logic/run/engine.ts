@@ -171,6 +171,8 @@ export function createRun(seed: number = randomSeed()): RunState {
     undoStack: [],
     runScore: 0,
     pureClears: 0,
+    bestBlindScore: 0,
+    schemaVersion: 1,
     targeting: null,
     pendingGap: null,
     moveMode: false,
@@ -210,6 +212,7 @@ function applyClearScore(state: RunState, row: number, column: number, ignoreSup
       goldEarned: state.blind.goldEarned + breakdown.gold,
       suitsCleared,
     },
+    bestBlindScore: Math.max(state.bestBlindScore ?? 0, state.blind.score + breakdown.score),
     juice: {
       kind: "clear",
       chips: breakdown.chips,
@@ -227,6 +230,12 @@ function applyClearScore(state: RunState, row: number, column: number, ignoreSup
   };
 
   return resolveIfNeeded(next);
+}
+
+function pureClearBonusFor(state: RunState): number {
+  const mult = 1 + Math.max(0, state.blind.combo - 1);
+  const xmult = state.relics.indexOf("R09") !== -1 && state.blind.combo >= 4 ? 1.5 : 1;
+  return pureClearBonus(mult, xmult);
 }
 
 function cashOutLines(state: RunState, pureClear: boolean, failed: boolean): { lines: CashOutLine[]; goldGained: number; scoreGained: number } {
@@ -256,17 +265,17 @@ function cashOutLines(state: RunState, pureClear: boolean, failed: boolean): { l
     }
   }
 
-  const overscore = overscoreGold(state.blind.score, state.blind.targetScore);
-  if (overscore > 0) {
-    lines.push({ label: state.blind.score >= state.blind.targetScore * 2 ? "Overscore 200%" : "Overscore 150%", gold: overscore });
-    goldGained += overscore;
-  }
-
   if (pureClear) {
-    const bonus = pureClearBonus(1 + Math.max(0, state.blind.combo - 1), 1);
+    const bonus = pureClearBonusFor(state);
     lines.push({ label: "Pure Clear", gold: 4, score: bonus });
     goldGained += 4;
     scoreGained += bonus;
+  }
+
+  const overscore = overscoreGold(state.blind.score + scoreGained, state.blind.targetScore);
+  if (overscore > 0) {
+    lines.push({ label: state.blind.score + scoreGained >= state.blind.targetScore * 2 ? "Overscore 200%" : "Overscore 150%", gold: overscore });
+    goldGained += overscore;
   }
 
   const goldAfterRewards = state.gold + goldGained;
@@ -276,7 +285,7 @@ function cashOutLines(state: RunState, pureClear: boolean, failed: boolean): { l
     goldGained += interest;
   }
 
-  if (state.relics.indexOf("R08") !== -1 && state.gold + goldGained < 12) {
+  if (state.relics.indexOf("R08") !== -1 && state.gold < 12) {
     lines.push({ label: "Spare Change", gold: 3 });
     goldGained += 3;
   }
@@ -292,7 +301,8 @@ export function beginCashOut(state: RunState, pureClear: boolean, failed: boolea
     phase: failed ? "lost" : "cashout",
     gold: restored.gold + tally.goldGained,
     runScore: restored.runScore + tally.scoreGained,
-    pureClears: restored.pureClears + (pureClear ? 1 : 0),
+    pureClears: restored.pureClears + (pureClear && !failed ? 1 : 0),
+    bestBlindScore: Math.max(restored.bestBlindScore ?? 0, restored.blind.score + tally.scoreGained),
     cashOut: {
       ...tally,
       pureClear,
@@ -311,8 +321,7 @@ export function beginCashOut(state: RunState, pureClear: boolean, failed: boolea
 function resolveIfNeeded(state: RunState): RunState {
   if (state.phase !== "blind") return state;
   if (isPureClear(state.blind)) {
-    const bonus = pureClearBonus(1 + Math.max(0, state.blind.combo - 1), 1);
-    const projected = state.blind.score + bonus;
+    const projected = state.blind.score + pureClearBonusFor(state);
     return beginCashOut(state, true, projected < state.blind.targetScore);
   }
   if (!isDeadlocked(state)) return state;
@@ -400,6 +409,8 @@ export function undoMove(state: RunState): RunState {
     undoStack: state.undoStack.slice(0, -1),
     juice: undefined,
     targeting: null,
+    pendingGap: null,
+    moveMode: false,
   };
 }
 
@@ -495,6 +506,7 @@ function applyConsumable(state: RunState, index: number, picks: { row: number; c
   const withUndo = pushUndo(state);
 
   if (id === "C04") {
+    if (state.blind.deck.length === 0) return state;
     const peek = state.blind.deck.slice(0, state.blind.bossId === "twinDraw" ? 8 : 4).map(card => ({ ...card, faceDown: false }));
     return {
       ...withUndo,
@@ -506,6 +518,7 @@ function applyConsumable(state: RunState, index: number, picks: { row: number; c
   }
 
   if (id === "C03") {
+    if (legalClears(state, true).length === 0) return state;
     let next: RunState = { ...withUndo, consumables: consumeAt(state, index), targeting: null };
     let guard = 0;
     while (guard < 52) {

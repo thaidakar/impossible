@@ -21,7 +21,9 @@ import {
   targetCard,
   undoMove,
 } from "./engine";
-import { loadRun, loadStats, recordRunEnd, recordRunStart, saveRun, saveStats, EMPTY_STATS } from "./persist";
+import { isPureClear } from "./board";
+import { loadRun, loadStats, recordRunEnd, recordRunStart, saveRun, saveStats, EMPTY_STATS, RUN_SAVE_KEY } from "./persist";
+import { canReplaceBuy } from "./shop";
 import { RELICS } from "./relics";
 import { canClearCard, canMoveCard, findSupport, isDeadlocked, isDebuffedClear, legalMoves } from "./rules";
 import { columnOpenChips, comboMult, earlyClearBonus, interestOn, pureClearBonus, scoreClear } from "./scoring";
@@ -614,5 +616,138 @@ describe("run flow, undo, seeds, persistence", () => {
     const preview = previewClear(state, 1, 0);
     expect(preview?.chips).toBe(3);
     expect(state.blind.score).toBe(0);
+  });
+});
+
+describe("review regressions", () => {
+  it("does not treat an empty board as a Pure Clear", () => {
+    expect(isPureClear(fixtureBlind({ board: [], deck: [] }))).toBe(false);
+    expect(isPureClear(fixtureBlind({
+      board: [[
+        { ...card("h1", Suite.Spade, CardVal.Ace), hidden: true },
+        { ...card("h2", Suite.Heart, CardVal.Ace), hidden: true },
+        { ...card("h3", Suite.Club, CardVal.Ace), hidden: true },
+        { ...card("h4", Suite.Diamond, CardVal.Ace), hidden: true },
+      ]],
+      deck: [],
+    }))).toBe(false);
+  });
+
+  it("does not sell an owned relic when a replace-buy is unaffordable", () => {
+    let state = continueFromCashOut(cashOutBlind(withBlind(fixtureBlind({ score: 700, targetScore: 600 }))));
+    state = {
+      ...state,
+      gold: 0,
+      relics: ["R01", "R02", "R03", "R04", "R06"],
+      relicSlots: 5,
+    };
+    const before = [...state.relics];
+    const next = buyShopItemReplacing(state, "relic", 0, 0);
+    expect(next.relics).toEqual(before);
+    expect(next.gold).toBe(0);
+    expect(canReplaceBuy(state, "relic", 0, 0)).toBe(false);
+  });
+
+  it("does not consume Peek on an empty deck or Nuke with no scoring clears", () => {
+    const emptyPeek = beginConsumable(withBlind(fixtureBlind({ deck: [] }), { consumables: ["C04"] }), 0);
+    expect(emptyPeek.consumables).toEqual(["C04"]);
+    const blocked = withBlind(fixtureBlind({
+      board: [[
+        card("s3", Suite.Spade, CardVal.Three),
+        card("h2", Suite.Heart, CardVal.Two),
+        card("c4", Suite.Club, CardVal.Four),
+        card("d5", Suite.Diamond, CardVal.Five),
+      ]],
+    }), { consumables: ["C03"] });
+    const nuked = beginConsumable(blocked, 0);
+    expect(nuked.consumables).toEqual(["C03"]);
+    expect(nuked.blind.cleared).toBe(0);
+  });
+
+  it("rejects corrupted localStorage runs", () => {
+    localStorage.setItem(RUN_SAVE_KEY, "{nope");
+    expect(loadRun()).toBeNull();
+    localStorage.setItem(RUN_SAVE_KEY, JSON.stringify({ seed: 1, phase: "blind", relics: ["NOPE"], consumables: [], blind: { board: [] }, runDeck: [] }));
+    expect(loadRun()).toBeNull();
+  });
+
+  it("covers remaining relic payouts", () => {
+    const blind = fixtureBlind();
+    expect(scoreClear({ blind, card: card("s3", Suite.Spade, CardVal.Three), column: 0, relics: ["R03"], openedColumns: 0, comboAfter: 1 }).chips).toBe(11);
+    expect(scoreClear({ blind, card: card("h4", Suite.Heart, CardVal.Four), column: 2, relics: ["R04"], openedColumns: 0, comboAfter: 1 }).chips).toBe(12);
+    expect(scoreClear({ blind, card: blind.board[1][0], column: 0, relics: ["R09"], openedColumns: 0, comboAfter: 4 }).xmult).toBe(1.5);
+    expect(scoreClear({ blind, card: blind.board[1][0], column: 0, relics: ["R10"], openedColumns: 0, comboAfter: 1 }).mult).toBe(1);
+    const choir = fixtureBlind({
+      board: [[
+        card("s3", Suite.Spade, CardVal.Three),
+        card("s5", Suite.Spade, CardVal.Five),
+        card("s9", Suite.Spade, CardVal.Nine),
+        card("h9", Suite.Heart, CardVal.Nine),
+      ]],
+    });
+    expect(scoreClear({ blind: choir, card: choir.board[0][0], column: 0, relics: ["R10"], openedColumns: 0, comboAfter: 1 }).mult).toBe(7);
+    expect(scoreClear({ blind, card: blind.board[1][0], column: 0, relics: ["R11"], openedColumns: 1, comboAfter: 1 }).chips).toBe(28);
+    const royal = fixtureBlind({
+      board: [[
+        card("s3", Suite.Spade, CardVal.Three),
+        card("h9", Suite.Heart, CardVal.Nine),
+        card("sK", Suite.Spade, CardVal.King),
+        card("d2", Suite.Diamond, CardVal.Two),
+      ]],
+    });
+    expect(scoreClear({ blind: royal, card: royal.board[0][0], column: 0, relics: ["R12"], openedColumns: 0, comboAfter: 1 }).mult).toBe(8);
+    const aces = fixtureBlind({
+      board: [[
+        card("s3", Suite.Spade, CardVal.Three),
+        card("sA", Suite.Spade, CardVal.Ace),
+        card("s9", Suite.Spade, CardVal.Nine),
+        card("h2", Suite.Heart, CardVal.Two),
+      ]],
+    });
+    expect(scoreClear({ blind: aces, card: aces.board[0][0], column: 0, relics: ["R13"], openedColumns: 0, comboAfter: 1 }).chips).toBe(18);
+    const cashed = cashOutBlind(withBlind(fixtureBlind({ score: 700, targetScore: 600 }), { gold: 6, relics: ["R08"] }));
+    expect(cashed.cashOut?.lines.some(line => line.label === "Spare Change")).toBe(true);
+  });
+
+  it("covers Drought and Court Ban boss rules", () => {
+    const short = withBlind(fixtureBlind({ bossId: "drought", deck: fixtureBlind().deck.slice(0, 4) }));
+    expect(short.blind.deck.length).toBeLessThanOrEqual(20);
+    const court = fixtureBlind({
+      bossId: "courtBan",
+      board: [[
+        card("sJ", Suite.Spade, CardVal.Jack),
+        card("sK", Suite.Spade, CardVal.King),
+        card("h2", Suite.Heart, CardVal.Two),
+        card("d4", Suite.Diamond, CardVal.Four),
+      ]],
+    });
+    expect(canClearCard(court, 0, 0, [])).toBe(true);
+    expect(isDebuffedClear(court, court.board[0][0], 0)).toBe(true);
+  });
+
+  it("resets pendingGap and moveMode on undo", () => {
+    let state = withBlind(fixtureBlind({
+      board: [
+        [
+          card("s5", Suite.Spade, CardVal.Five),
+          { ...card("gap", Suite.Heart, CardVal.Ace), hidden: true },
+          card("c2", Suite.Club, CardVal.Two),
+          card("dK", Suite.Diamond, CardVal.King),
+        ],
+        [
+          card("s3", Suite.Spade, CardVal.Three),
+          card("s9", Suite.Spade, CardVal.Nine),
+          card("c8", Suite.Club, CardVal.Eight),
+          card("d6", Suite.Diamond, CardVal.Six),
+        ],
+      ],
+      openColumns: [1],
+    }));
+    state = clickCard(state, 1, 2);
+    state = setMoveMode(state, true);
+    state = tapGap(state, 1);
+    state = undoMove(clickCard(state, 1, 0));
+    expect(state.pendingGap).toBeNull();
+    expect(state.moveMode).toBe(false);
   });
 });

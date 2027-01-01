@@ -140,6 +140,8 @@ export interface RunState {
   juice?: JuiceEvent;
   runScore: number;
   pureClears: number;
+  bestBlindScore: number;
+  schemaVersion?: number;
   targeting?: {
     consumableIndex: number;
     picks: { row: number; column: number }[];
