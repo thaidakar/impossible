@@ -40,14 +40,29 @@ import {
 } from "../../Logic/run";
 import { canReplaceBuy } from "../../Logic/run/shop";
 import { OutcomeScreen } from "./OutcomeScreen";
+import { INTRO_STEPS, loadNudges, loadOnboarding, markIntroDone, markNudge, NudgeState } from "./onboarding";
 import "./RunMode.css";
 
-interface Popup {
+interface ScorePop {
   id: number;
-  text: string;
-  kind: "chips" | "mult" | "score";
+  total: number;
+  tag: string | null;
   x: number;
-  y: number;
+}
+
+interface LastPlay {
+  chips: number;
+  mult: number;
+  xmult: number;
+  score: number;
+}
+
+function clearTag(juice: { combo?: number; labels?: string[] }): string | null {
+  const labels = juice.labels ?? [];
+  if (labels.some(label => label.indexOf("column") !== -1)) return "Column Clear!";
+  if ((juice.combo ?? 0) >= 2) return `Streak ×${juice.combo}!`;
+  if (labels.some(label => label.indexOf("Debuffed") !== -1)) return "Debuffed";
+  return null;
 }
 
 const reducedMotion = () =>
@@ -61,7 +76,13 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
   const [abandoned, setAbandoned] = React.useState(false);
   const [receiptOpen, setReceiptOpen] = React.useState(false);
   const [replaceBuy, setReplaceBuy] = React.useState<{ kind: "relic" | "consumable"; index: number } | null>(null);
-  const [popups, setPopups] = React.useState<Popup[]>([]);
+  const [scorePop, setScorePop] = React.useState<ScorePop | null>(null);
+  const [lastPlay, setLastPlay] = React.useState<LastPlay | null>(null);
+  const [introOpen, setIntroOpen] = React.useState(() => !loadOnboarding().introDone);
+  const [introStep, setIntroStep] = React.useState(0);
+  const [nudges, setNudges] = React.useState<NudgeState>(() => loadNudges());
+  const [clearNudge, setClearNudge] = React.useState(false);
+  const [targetNudge, setTargetNudge] = React.useState(false);
   const [bounce, setBounce] = React.useState<string[]>([]);
   const [bossFlash, setBossFlash] = React.useState<string | null>(null);
   const popupId = React.useRef(0);
@@ -86,7 +107,7 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
   React.useEffect(() => {
     if (!run || run.phase !== "blind") return;
     const onKey = (event: KeyboardEvent) => {
-      if (inspect !== null || confirmAbandon || replaceBuy) return;
+      if (inspect !== null || confirmAbandon || replaceBuy || introOpen) return;
       if (event.key === " ") {
         event.preventDefault();
         commit(drawCards(run));
@@ -94,34 +115,41 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [run, commit, inspect, confirmAbandon, replaceBuy]);
+  }, [run, commit, inspect, confirmAbandon, replaceBuy, introOpen]);
 
   React.useEffect(() => {
     if (!run?.juice || run.juice.kind !== "clear") return;
     const chips = run.juice.chips ?? 0;
     const mult = run.juice.mult ?? 1;
+    const xmult = run.juice.xmult ?? 1;
     const score = run.juice.score ?? 0;
     const id = popupId.current++;
-    setPopups(prev => [
-      ...prev.slice(-3),
-      { id, text: `+${chips} Chips`, kind: "chips", x: 18 + ((run.juice?.column ?? 0) * 22), y: 42 },
-      { id: id + 0.1, text: (run.juice?.xmult ?? 1) > 1 ? `×${mult} Mult ×${run.juice?.xmult}` : `×${mult} Mult`, kind: "mult", x: 22 + ((run.juice?.column ?? 0) * 22), y: 50 },
-      { id: id + 0.2, text: `+${score}`, kind: "score", x: 26 + ((run.juice?.column ?? 0) * 22), y: 34 },
-    ]);
-    popupId.current += 1;
+    setLastPlay({ chips, mult, xmult, score });
+    setScorePop({
+      id,
+      total: score,
+      tag: clearTag(run.juice),
+      x: 18 + ((run.juice.column ?? 0) * 22),
+    });
+    if (!nudges.firstClear) setClearNudge(true);
     const labels = run.juice.labels ?? [];
-    const triggered = run.relics.filter(id => labels.some(label => label.indexOf(RELIC_BY_ID[id].name) !== -1));
+    const triggered = run.relics.filter(relicId => labels.some(label => label.indexOf(RELIC_BY_ID[relicId].name) !== -1));
     if (!reducedMotion()) {
       triggered.forEach((relicId, index) => {
         window.setTimeout(() => setBounce(prev => [...prev, relicId]), Math.min(300, index * 60));
       });
     }
     const timer = window.setTimeout(() => {
-      setPopups([]);
+      setScorePop(null);
       setBounce([]);
-    }, 900);
+    }, 1400);
     return () => window.clearTimeout(timer);
-  }, [run?.juice, run?.relics]);
+  }, [run?.juice, run?.relics, nudges.firstClear]);
+
+  React.useEffect(() => {
+    if (!run || run.phase !== "blind") return;
+    if (run.blind.score >= run.blind.targetScore && !nudges.firstTarget) setTargetNudge(true);
+  }, [run, nudges.firstTarget]);
 
   React.useEffect(() => {
     if (run?.blind.bossId && run.phase === "blind" && run.blind.score === 0 && run.blind.cleared === 0) {
@@ -142,6 +170,30 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
     commit(next);
   };
 
+  const intro = introOpen ? (
+    <div className="run-overlay-panel run-intro">
+      <div className="run-sheet run-cashout-panel">
+        <p className="run-intro-step">Step {introStep + 1} of {INTRO_STEPS.length}</p>
+        <h2>{INTRO_STEPS[introStep].title}</h2>
+        <p>{INTRO_STEPS[introStep].body}</p>
+        <div className="run-menu-stack">
+          {introStep < INTRO_STEPS.length - 1 ? (
+            <button className="run-price" onClick={() => setIntroStep(step => step + 1)}>Next</button>
+          ) : (
+            <button className="run-price" onClick={() => {
+              markIntroDone();
+              setIntroOpen(false);
+            }}>Let's play</button>
+          )}
+          <button className="run-undo" onClick={() => {
+            markIntroDone();
+            setIntroOpen(false);
+          }}>Skip</button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   if (!run) {
     return (
       <div className="run-start">
@@ -149,7 +201,12 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
         <p>Clear to score Chips × Mult. Chain Clears without Dealing to raise Combo. Beat the Target, then Cash Out or push for Overscore and a Pure Clear.</p>
         <button onClick={startRun}>Start Run</button>
         <button className="ghost" onClick={onClassic}>Classic Mode</button>
+        <button className="ghost" onClick={() => {
+          setIntroStep(0);
+          setIntroOpen(true);
+        }}>How Run Mode Works</button>
         <p>Best Ante {stats.bestAnte} · Best score {stats.bestRunScore} · Wins {stats.runsWon}</p>
+        {intro}
       </div>
     );
   }
@@ -226,6 +283,24 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
             <span className="run-pill chips">{preview > 0 ? `Combo ${preview}` : "Chips × Mult"}</span>
           </div>
           <div className="run-bar"><span style={{ width: `${Math.min(100, (run.blind.score / run.blind.targetScore) * 100)}%` }} /></div>
+          {lastPlay && (
+            <div className="run-last-play" aria-live="polite">
+              <span className="run-last-play-label">Last Clear</span>
+              <strong>
+                {lastPlay.chips} × {lastPlay.mult}
+                {lastPlay.xmult > 1 ? ` × ${lastPlay.xmult}` : ""} = +{lastPlay.score}
+              </strong>
+              <span className="run-last-play-hint">Value × Streak</span>
+            </div>
+          )}
+          {clearNudge && (
+            <button className="run-nudge" onClick={() => {
+              setNudges(markNudge("firstClear"));
+              setClearNudge(false);
+            }}>
+              Nice! Card Value × Streak = Points. Chain another clear to boost your Streak!
+            </button>
+          )}
         </div>
         <div className="run-hud-side">
           <span className="run-pill combo">🔥 {run.blind.combo}</span>
@@ -334,18 +409,19 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
         </div>
         <div className="run-juice">
           <AnimatePresence>
-            {popups.map(popup => (
+            {scorePop && (
               <motion.div
-                key={popup.id}
-                className={`run-popup ${popup.kind}`}
-                style={{ left: `${popup.x}%`, top: `${popup.y}%` }}
-                initial={reducedMotion() ? false : { opacity: 0, y: 8 }}
+                key={scorePop.id}
+                className="run-popup score"
+                style={{ left: `${scorePop.x}%`, top: "38%" }}
+                initial={reducedMotion() ? false : { opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0 }}
               >
-                {popup.text}
+                <strong>+{scorePop.total}</strong>
+                {scorePop.tag && <span>{scorePop.tag}</span>}
               </motion.div>
-            ))}
+            )}
           </AnimatePresence>
         </div>
       </div>
@@ -363,6 +439,11 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
             <p>Your Blind is saved. Classic Mode stays one tap away.</p>
             <div className="run-menu-stack">
               <button className="run-price" onClick={() => setInspect(null)}>Keep playing</button>
+              <button className="run-undo" onClick={() => {
+                setInspect(null);
+                setIntroStep(0);
+                setIntroOpen(true);
+              }}>How Run Mode Works</button>
               <button className="run-undo" onClick={onClassic}>Classic Mode</button>
               <button className="run-deal" onClick={() => {
                 setInspect(null);
@@ -378,7 +459,7 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
           className="run-undo"
           disabled={run.blind.undosLeft <= 0 || run.undoStack.length === 0}
           onClick={() => {
-            setPopups([]);
+            setScorePop(null);
             setBounce([]);
             commit(undoMove(run));
           }}
@@ -401,6 +482,15 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
         </button>
       </div>
 
+      {targetNudge && run.phase === "blind" && (
+        <button className="run-nudge run-nudge-cash" onClick={() => {
+          setNudges(markNudge("firstTarget"));
+          setTargetNudge(false);
+        }}>
+          Target beat! Cash Out now for bonus Gold, or keep clearing for Overscore!
+        </button>
+      )}
+
       {run.phase === "cashout" && run.cashOut && (
         <div className="run-overlay-panel outcome-overlay">
           <OutcomeScreen
@@ -416,6 +506,11 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
       {run.phase === "shop" && run.shop && (
         <div className="run-overlay-panel">
           <div className="run-shop">
+            {!nudges.firstShop && (
+              <button className="run-nudge" onClick={() => setNudges(markNudge("firstShop"))}>
+                Spend Gold on Relics (permanent passives) or Consumables (one-use powers).
+              </button>
+            )}
             <div className="run-shop-top">
               <span className="run-pill gold">${run.gold}</span>
               {run.cashOut && (
@@ -535,6 +630,30 @@ export const RunMode = ({ onClassic }: { onClassic: () => void }) => {
                     ? `Next · Boss ${targetScoreFor(run.ante, "boss")}`
                     : `Next · Ante ${run.ante + 1} · ${targetScoreFor(run.ante + 1, "small")}`}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {introOpen && (
+        <div className="run-overlay-panel run-intro">
+          <div className="run-sheet run-cashout-panel">
+            <p className="run-intro-step">Step {introStep + 1} of {INTRO_STEPS.length}</p>
+            <h2>{INTRO_STEPS[introStep].title}</h2>
+            <p>{INTRO_STEPS[introStep].body}</p>
+            <div className="run-menu-stack">
+              {introStep < INTRO_STEPS.length - 1 ? (
+                <button className="run-price" onClick={() => setIntroStep(step => step + 1)}>Next</button>
+              ) : (
+                <button className="run-price" onClick={() => {
+                  markIntroDone();
+                  setIntroOpen(false);
+                }}>Let's play</button>
+              )}
+              <button className="run-undo" onClick={() => {
+                markIntroDone();
+                setIntroOpen(false);
+              }}>Skip</button>
             </div>
           </div>
         </div>

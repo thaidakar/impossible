@@ -3,6 +3,7 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { render } from "../../test-utils";
 import { createRun, saveMode, saveRun } from "../../Logic/run";
 import { displayName } from "../../Logic/Deck";
+import { markIntroDone } from "./onboarding";
 import { RunMode } from "./RunMode";
 
 const veiledRun = () => {
@@ -23,6 +24,7 @@ describe("RunMode guards", () => {
   beforeEach(() => {
     localStorage.clear();
     saveMode("run");
+    markIntroDone();
   });
 
   it("does not leak face-down Veil cards through aria labels", () => {
@@ -63,5 +65,59 @@ describe("RunMode guards", () => {
   afterEach(() => {
     saveMode("classic");
     localStorage.clear();
+  });
+});
+
+describe("Run Mode onboarding and score feedback", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    saveMode("run");
+  });
+
+  afterEach(() => {
+    saveMode("classic");
+    localStorage.clear();
+  });
+
+  it("auto-shows the first-run intro and remembers Skip", () => {
+    render(<RunMode onClassic={() => undefined} />);
+    expect(screen.getByText("Beat the Target Score")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    expect(screen.queryByText("Beat the Target Score")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start Run" })).toBeInTheDocument();
+  });
+
+  it("replays the intro from How Run Mode Works", () => {
+    markIntroDone();
+    const run = createRun(17);
+    saveRun(run);
+    render(<RunMode onClassic={() => undefined} />);
+    fireEvent.click(screen.getByLabelText("Run menu"));
+    fireEvent.click(screen.getByRole("button", { name: "How Run Mode Works" }));
+    expect(screen.getByText("Beat the Target Score")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Build Your Streak")).toBeInTheDocument();
+  });
+
+  it("shows one score pop and a persistent Last Clear equation", () => {
+    markIntroDone();
+    let clicked = false;
+    for (let seed = 1; seed < 60 && !clicked; seed++) {
+      saveRun(createRun(seed));
+      const view = render(<RunMode onClassic={() => undefined} />);
+      const clearable = document.querySelector(".run-card.legal") as HTMLElement | null;
+      if (clearable) {
+        fireEvent.click(clearable);
+        clicked = true;
+      } else {
+        view.unmount();
+      }
+    }
+    expect(clicked).toBe(true);
+    expect(screen.getByText("Last Clear")).toBeInTheDocument();
+    expect(screen.getByText("Value × Streak")).toBeInTheDocument();
+    expect(screen.getByText("5 × 1 = +5")).toBeInTheDocument();
+    expect(document.querySelectorAll(".run-popup").length).toBe(1);
+    expect(screen.queryByText(/Chips/)).not.toBeInTheDocument();
   });
 });

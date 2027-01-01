@@ -27,8 +27,8 @@
 }
 
 .run-hud {
-  flex: 0 0 64px;
-  height: 64px;
+  flex: 0 0 auto;
+  min-height: 64px;
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 8px;
@@ -264,13 +264,78 @@
 
 .run-popup {
   position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   font-weight: 800;
-  font-size: 15px;
-  padding: 2px 7px;
-  border-radius: 8px;
-  background: rgba(8, 24, 20, 0.78);
+  font-size: 22px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgba(8, 24, 20, 0.88);
   text-shadow: 0 1px 2px rgba(0,0,0,0.45);
-  animation: run-float 900ms ease forwards;
+  animation: run-float 1400ms ease forwards;
+}
+
+.run-popup span {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f6d365;
+}
+
+.run-last-play {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.run-last-play-label,
+.run-last-play-hint {
+  opacity: 0.8;
+}
+
+.run-nudge {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  border: 0;
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: rgba(246, 211, 101, 0.92);
+  color: #1c1914;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: left;
+}
+
+.run-nudge-cash {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 68px;
+  z-index: 12;
+  width: auto;
+}
+
+.run-intro .run-price {
+  background: #e0b84f;
+  color: #1c1914;
+}
+
+.run-intro h2 {
+  margin: 6px 0 8px;
+  font-size: 26px;
+  line-height: 1.15;
+}
+
+.run-intro-step {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.75;
 }
 
 .run-popup.chips { color: #93c5fd; }
@@ -483,6 +548,8 @@
 }
 
 .run-start {
+  --brass: #e0b84f;
+  position: relative;
   height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -501,7 +568,7 @@
   margin: 0;
 }
 
-.run-start button {
+.run-start > button {
   border: 0;
   border-radius: 14px;
   padding: 14px;
@@ -511,7 +578,7 @@
   color: #1c1914;
 }
 
-.run-start button.ghost {
+.run-start > button.ghost {
   background: transparent;
   color: #fff8e8;
   border: 1px solid rgba(255, 248, 232, 0.45);
@@ -526,8 +593,10 @@
 }
 
 @keyframes run-float {
-  from { transform: translateY(0); opacity: 1; }
-  to { transform: translateY(-28px); opacity: 0; }
+  0% { transform: translateY(8px); opacity: 0; }
+  12% { transform: translateY(0); opacity: 1; }
+  78% { transform: translateY(-10px); opacity: 1; }
+  100% { transform: translateY(-18px); opacity: 0; }
 }
 
 @keyframes run-bounce {
