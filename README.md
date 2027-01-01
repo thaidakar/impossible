@@ -2,6 +2,10 @@
 
 Impossible is a browser version of a difficult single-deck card game. It is built with React and Chakra UI.
 
+The proposed Run Mode design (Antes, Blinds, scoring, Relics, and the Classic/Run split) is in [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md).
+
+Classic Mode is the original 4-column puzzle. Run Mode is a client-side Ante / Blind / Shop loop with Relics, Consumables, and `localStorage` saves. Use the **Run** button on the Classic table to switch modes.
+
 ## Development
 
 ```sh
